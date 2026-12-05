@@ -478,3 +478,25 @@ def test_total_tokens_for_priority_sums_lane_costs():
     assert policy.total_tokens_for_priority(queue, Priority.BATCH) == 15
     assert policy.total_tokens_for_priority(queue, Priority.INTERACTIVE) == 90
     assert policy.total_tokens_for_priority([], Priority.BATCH) == 0
+
+def test_median_total_tokens_for_priority_medians_lane_costs():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+        make_request("r3", priority=Priority.INTERACTIVE, prompt_tokens=100, max_new_tokens=100),
+    ]
+    assert policy.median_total_tokens_for_priority(queue, Priority.BATCH) == 15.0
+    assert policy.median_total_tokens_for_priority(queue, Priority.INTERACTIVE) == 50.0
+    assert policy.median_total_tokens_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_median_total_tokens_for_priority_averages_even_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=30),
+    ]
+    assert policy.median_total_tokens_for_priority(queue, Priority.INTERACTIVE) == 50.0
+
