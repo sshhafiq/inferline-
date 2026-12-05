@@ -187,3 +187,77 @@ async def test_pending_request_ids_lists_queued_requests():
         assert sched.pending_request_ids() == []
     finally:
         await sched.aclose()
+
+
+async def test_longest_pending_prompt_returns_longest_queued():
+    backend = MockBackend(latency_per_token_ms=20)
+    policy = BatchingPolicy(max_tokens_per_batch=4096, max_wait_ms=50)
+    sched = Scheduler(backend=backend, policy=policy)
+    await sched.start()
+    try:
+        assert sched.longest_pending_prompt() is None
+        first = asyncio.create_task(sched.generate(make_request("hi", max_tokens=100)))
+        await asyncio.sleep(0.1)
+        second = asyncio.create_task(sched.generate(make_request("a much longer prompt here", max_tokens=3)))
+        await asyncio.sleep(0.1)
+        assert sched.longest_pending_prompt() == "a much longer prompt here"
+        await first
+        await second
+        assert sched.longest_pending_prompt() is None
+    finally:
+        await sched.aclose()
+
+
+async def test_shortest_pending_prompt_returns_shortest_queued():
+    backend = MockBackend(latency_per_token_ms=20)
+    policy = BatchingPolicy(max_tokens_per_batch=4096, max_wait_ms=50)
+    sched = Scheduler(backend=backend, policy=policy)
+    await sched.start()
+    try:
+        assert sched.shortest_pending_prompt() is None
+        first = asyncio.create_task(sched.generate(make_request("a much longer prompt here", max_tokens=100)))
+        await asyncio.sleep(0.1)
+        second = asyncio.create_task(sched.generate(make_request("hi", max_tokens=3)))
+        await asyncio.sleep(0.1)
+        assert sched.shortest_pending_prompt() == "hi"
+        await first
+        await second
+        assert sched.shortest_pending_prompt() is None
+    finally:
+        await sched.aclose()
+
+async def test_pending_average_prompt_chars_averages_queued_prompts():
+    backend = MockBackend(latency_per_token_ms=20)
+    policy = BatchingPolicy(max_tokens_per_batch=4096, max_wait_ms=50)
+    sched = Scheduler(backend=backend, policy=policy)
+    await sched.start()
+    try:
+        assert sched.pending_average_prompt_chars() == 0.0
+        first = asyncio.create_task(sched.generate(make_request("abcd", max_tokens=100)))
+        await asyncio.sleep(0.1)
+        second = asyncio.create_task(sched.generate(make_request("hi", max_tokens=3)))
+        await asyncio.sleep(0.1)
+        assert sched.pending_average_prompt_chars() == 2.0
+        await first
+        await second
+        assert sched.pending_average_prompt_chars() == 0.0
+    finally:
+        await sched.aclose()
+
+async def test_pending_total_prompt_chars_sums_queued_prompts():
+    backend = MockBackend(latency_per_token_ms=20)
+    policy = BatchingPolicy(max_tokens_per_batch=4096, max_wait_ms=50)
+    sched = Scheduler(backend=backend, policy=policy)
+    await sched.start()
+    try:
+        assert sched.pending_total_prompt_chars() == 0
+        first = asyncio.create_task(sched.generate(make_request("abcd", max_tokens=100)))
+        await asyncio.sleep(0.1)
+        second = asyncio.create_task(sched.generate(make_request("hi", max_tokens=3)))
+        await asyncio.sleep(0.1)
+        assert sched.pending_total_prompt_chars() == 2
+        await first
+        await second
+        assert sched.pending_total_prompt_chars() == 0
+    finally:
+        await sched.aclose()
