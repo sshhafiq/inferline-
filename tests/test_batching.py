@@ -101,3 +101,368 @@ def test_count_by_priority_tallies_lanes():
         Priority.INTERACTIVE: 2,
     }
     assert policy.count_by_priority([]) == {}
+
+
+def test_token_cost_for_priority_sums_one_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=30, max_new_tokens=20),
+        make_request("r1", priority=Priority.INTERACTIVE,
+                     prompt_tokens=10, max_new_tokens=5),
+        make_request("r2", priority=Priority.INTERACTIVE,
+                     prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.token_cost_for_priority(queue, Priority.BATCH) == 50
+    assert policy.token_cost_for_priority(queue, Priority.INTERACTIVE) == 45
+    assert policy.token_cost_for_priority([], Priority.BATCH) == 0
+
+
+def test_total_token_cost_sums_queue():
+    policy = BatchingPolicy()
+    assert policy.total_token_cost([]) == 0
+    queue = [
+        make_request("r0", prompt_tokens=30, max_new_tokens=20),
+        make_request("r1", prompt_tokens=10, max_new_tokens=5),
+    ]
+    assert policy.total_token_cost(queue) == 65
+
+
+def test_largest_request_picks_highest_token_cost():
+    policy = BatchingPolicy()
+    assert policy.largest_request([]) is None
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", prompt_tokens=40, max_new_tokens=20),
+        make_request("r2", prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.largest_request(queue).request_id == "r1"
+
+
+def test_smallest_request_picks_lowest_token_cost():
+    policy = BatchingPolicy()
+    assert policy.smallest_request([]) is None
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", prompt_tokens=40, max_new_tokens=20),
+        make_request("r2", prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.smallest_request(queue).request_id == "r0"
+
+
+def test_average_token_cost_averages_queue():
+    policy = BatchingPolicy()
+    assert policy.average_token_cost([]) == 0.0
+    queue = [
+        make_request("r0", prompt_tokens=30, max_new_tokens=20),
+        make_request("r1", prompt_tokens=10, max_new_tokens=5),
+    ]
+    assert policy.average_token_cost(queue) == 32.5
+
+
+def test_median_token_cost_ignores_outlier_pull():
+    policy = BatchingPolicy()
+    assert policy.median_token_cost([]) == 0.0
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", prompt_tokens=20, max_new_tokens=10),
+        make_request("r2", prompt_tokens=90, max_new_tokens=10),
+    ]
+    assert policy.median_token_cost(queue) == 30.0
+    queue.append(make_request("r3", prompt_tokens=30, max_new_tokens=10))
+    assert policy.median_token_cost(queue) == 35.0
+
+def test_count_for_priority_counts_one_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0"),
+        make_request("r1", priority=Priority.INTERACTIVE),
+        make_request("r2", priority=Priority.INTERACTIVE),
+    ]
+    assert policy.count_for_priority(queue, Priority.BATCH) == 1
+    assert policy.count_for_priority(queue, Priority.INTERACTIVE) == 2
+    assert policy.count_for_priority([], Priority.BATCH) == 0
+
+
+def test_share_for_priority_measures_lane_fraction():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0"),
+        make_request("r1", priority=Priority.INTERACTIVE),
+        make_request("r2", priority=Priority.INTERACTIVE),
+        make_request("r3", priority=Priority.INTERACTIVE),
+    ]
+    assert policy.share_for_priority(queue, Priority.BATCH) == 0.25
+    assert policy.share_for_priority(queue, Priority.INTERACTIVE) == 0.75
+    assert policy.share_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_average_token_cost_for_priority_averages_one_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=30, max_new_tokens=20),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=10, max_new_tokens=5),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.average_token_cost_for_priority(queue, Priority.BATCH) == 50.0
+    assert policy.average_token_cost_for_priority(queue, Priority.INTERACTIVE) == 22.5
+    assert policy.average_token_cost_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_median_token_cost_for_priority_medians_one_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=90, max_new_tokens=10),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=10, max_new_tokens=5),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+        make_request("r3", priority=Priority.INTERACTIVE, prompt_tokens=90, max_new_tokens=10),
+    ]
+    assert policy.median_token_cost_for_priority(queue, Priority.BATCH) == 100.0
+    assert policy.median_token_cost_for_priority(queue, Priority.INTERACTIVE) == 30.0
+    assert policy.median_token_cost_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_largest_request_for_priority_picks_lane_max():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=90, max_new_tokens=10),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=10, max_new_tokens=5),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+    ]
+    assert policy.largest_request_for_priority(queue, Priority.BATCH).request_id == "r0"
+    assert policy.largest_request_for_priority(queue, Priority.INTERACTIVE).request_id == "r2"
+    assert policy.largest_request_for_priority([], Priority.BATCH) is None
+
+
+def test_smallest_request_for_priority_picks_lane_min():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.smallest_request_for_priority(queue, Priority.BATCH).request_id == "r0"
+    assert policy.smallest_request_for_priority(queue, Priority.INTERACTIVE).request_id == "r2"
+    assert policy.smallest_request_for_priority([], Priority.BATCH) is None
+
+
+def test_token_cost_spread_measures_queue_range():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.token_cost_spread(queue) == 35
+    assert policy.token_cost_spread(queue[:1]) == 0
+    assert policy.token_cost_spread([]) == 0
+
+
+def test_token_cost_spread_for_priority_measures_lane_range():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.token_cost_spread_for_priority(queue, Priority.BATCH) == 0
+    assert policy.token_cost_spread_for_priority(queue, Priority.INTERACTIVE) == 20
+    assert policy.token_cost_spread_for_priority([], Priority.BATCH) == 0
+
+
+def test_token_cost_ratio_measures_size_imbalance():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.token_cost_ratio(queue) == 50 / 15
+    assert policy.token_cost_ratio(queue[:1]) == 1.0
+    assert policy.token_cost_ratio([]) == 1.0
+
+def test_token_cost_ratio_for_priority_measures_lane_imbalance():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.token_cost_ratio_for_priority(queue, Priority.BATCH) == 1.0
+    assert policy.token_cost_ratio_for_priority(queue, Priority.INTERACTIVE) == 50 / 30
+    assert policy.token_cost_ratio_for_priority([], Priority.BATCH) == 1.0
+
+def test_share_token_cost_for_priority_measures_lane_budget_share():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.share_token_cost_for_priority(queue, Priority.BATCH) == 15 / 95
+    assert policy.share_token_cost_for_priority(queue, Priority.INTERACTIVE) == 80 / 95
+    assert policy.share_token_cost_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_prompt_token_share_for_priority_measures_lane_context_share():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.prompt_token_share_for_priority(queue, Priority.BATCH) == 10 / 70
+    assert policy.prompt_token_share_for_priority(queue, Priority.INTERACTIVE) == 60 / 70
+    assert policy.prompt_token_share_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_completion_token_share_for_priority_measures_lane_decode_share():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.completion_token_share_for_priority(queue, Priority.BATCH) == 5 / 25
+    assert policy.completion_token_share_for_priority(queue, Priority.INTERACTIVE) == 20 / 25
+    assert policy.completion_token_share_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_prompt_token_count_for_priority_totals_lane_context():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.prompt_token_count_for_priority(queue, Priority.BATCH) == 10
+    assert policy.prompt_token_count_for_priority(queue, Priority.INTERACTIVE) == 60
+    assert policy.prompt_token_count_for_priority([], Priority.BATCH) == 0
+
+
+def test_completion_token_count_for_priority_totals_lane_decode():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.completion_token_count_for_priority(queue, Priority.BATCH) == 5
+    assert policy.completion_token_count_for_priority(queue, Priority.INTERACTIVE) == 20
+    assert policy.completion_token_count_for_priority([], Priority.BATCH) == 0
+
+
+def test_average_prompt_tokens_for_priority_averages_lane_context():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+    ]
+    assert policy.average_prompt_tokens_for_priority(queue, Priority.BATCH) == 10.0
+    assert policy.average_prompt_tokens_for_priority(queue, Priority.INTERACTIVE) == 30.0
+    assert policy.average_prompt_tokens_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_average_completion_tokens_for_priority_averages_lane_decode():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.average_completion_tokens_for_priority(queue, Priority.BATCH) == 5.0
+    assert policy.average_completion_tokens_for_priority(queue, Priority.INTERACTIVE) == 15.0
+    assert policy.average_completion_tokens_for_priority([], Priority.BATCH) == 0.0
+
+
+
+def test_median_prompt_tokens_for_priority_medians_lane_context():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+        make_request("r3", priority=Priority.INTERACTIVE, prompt_tokens=100, max_new_tokens=10),
+    ]
+    assert policy.median_prompt_tokens_for_priority(queue, Priority.BATCH) == 10.0
+    assert policy.median_prompt_tokens_for_priority(queue, Priority.INTERACTIVE) == 40.0
+    assert policy.median_prompt_tokens_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_median_prompt_tokens_for_priority_averages_even_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+    ]
+    assert policy.median_prompt_tokens_for_priority(queue, Priority.INTERACTIVE) == 30.0
+
+
+def test_median_completion_tokens_for_priority_medians_lane_decode():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+        make_request("r3", priority=Priority.INTERACTIVE, prompt_tokens=100, max_new_tokens=100),
+    ]
+    assert policy.median_completion_tokens_for_priority(queue, Priority.BATCH) == 5.0
+    assert policy.median_completion_tokens_for_priority(queue, Priority.INTERACTIVE) == 20.0
+    assert policy.median_completion_tokens_for_priority([], Priority.BATCH) == 0.0
+
+
+def test_median_completion_tokens_for_priority_averages_even_lane():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=10),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=30),
+    ]
+    assert policy.median_completion_tokens_for_priority(queue, Priority.INTERACTIVE) == 20.0
+
+
+def test_token_cost_range_for_priority_spreads_lane_costs():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.token_cost_range_for_priority(queue, Priority.BATCH) == 0
+    assert policy.token_cost_range_for_priority(queue, Priority.INTERACTIVE) == 10
+    assert policy.token_cost_range_for_priority([], Priority.BATCH) == 0
+
+
+def test_prompt_token_range_for_priority_spreads_lane_prompts():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.prompt_token_range_for_priority(queue, Priority.BATCH) == 0
+    assert policy.prompt_token_range_for_priority(queue, Priority.INTERACTIVE) == 20
+    assert policy.prompt_token_range_for_priority([], Priority.BATCH) == 0
+
+
+def test_completion_token_range_for_priority_spreads_lane_completions():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.completion_token_range_for_priority(queue, Priority.BATCH) == 0
+    assert policy.completion_token_range_for_priority(queue, Priority.INTERACTIVE) == 10
+    assert policy.completion_token_range_for_priority([], Priority.BATCH) == 0
+
+
+def test_total_token_average_for_priority_averages_lane_costs():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.total_token_average_for_priority(queue, Priority.BATCH) == 15.0
+    assert policy.total_token_average_for_priority(queue, Priority.INTERACTIVE) == 45.0
+    assert policy.total_token_average_for_priority([], Priority.BATCH) == 0.0
