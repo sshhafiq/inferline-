@@ -515,6 +515,24 @@ class BatchingPolicy:
         """
         return sum(r.token_cost for r in queue if r.priority == priority)
 
+    def median_total_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Median total token cost per request in one priority lane.
+
+        The median companion to :meth:`total_token_average_for_priority`:
+        one oversized request can drag the lane average up, while the
+        median shows the typical total cost a lane actually serves.
+        Returns 0.0 when the lane has no requests.
+        """
+        lane = sorted(r.token_cost for r in queue if r.priority == priority)
+        if not lane:
+            return 0.0
+        mid = len(lane) // 2
+        if len(lane) % 2:
+            return float(lane[mid])
+        return (lane[mid - 1] + lane[mid]) / 2
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
