@@ -222,6 +222,49 @@ class Scheduler:
         """
         return sum(inf.request.max_new_tokens for inf in self._pending)
 
+    def longest_pending_prompt(self) -> str | None:
+        """The longest prompt currently waiting, or None if queue is empty.
+
+        A quick stall-debugging signal: one oversized prompt at the head
+        of the queue reads differently from many small ones, and this
+        surfaces it without mutating the queue.
+        """
+        if not self._pending:
+            return None
+        return max((inf.request.prompt for inf in self._pending), key=len)
+
+    def shortest_pending_prompt(self) -> str | None:
+        """The shortest prompt currently waiting, or None if empty.
+
+        Pairs with :meth:`longest_pending_prompt`: together they show
+        the spread of queued work, which helps tell a mixed queue from
+        one blocked on uniformly large prompts, without mutating it.
+        """
+        if not self._pending:
+            return None
+        return min((inf.request.prompt for inf in self._pending), key=len)
+
+    def pending_total_prompt_chars(self) -> int:
+        """Total characters across every prompt currently waiting.
+
+        A cheap size signal alongside :meth:`pending_max_new_tokens`:
+        input size and requested output size together show how much
+        work is queued, without mutating the queue.
+        """
+        return sum(len(inf.request.prompt) for inf in self._pending)
+
+    def pending_average_prompt_chars(self) -> float:
+        """Average prompt length in characters across the queue.
+
+        Pairs with :meth:`pending_total_prompt_chars`: the total shows
+        how much input is queued, the average shows whether that total
+        is a few large prompts or many small ones, without mutating
+        the queue. Returns 0.0 when the queue is empty.
+        """
+        if not self._pending:
+            return 0.0
+        return self.pending_total_prompt_chars() / len(self._pending)
+
     def pending_request_ids(self) -> list[str]:
         """Request ids currently waiting for a batch, in queue order.
 
