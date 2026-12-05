@@ -504,6 +504,17 @@ class BatchingPolicy:
             return 0.0
         return sum(costs) / len(costs)
 
+    def total_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Total token cost of every request in one priority lane.
+
+        The lane form of :meth:`total_token_cost`: a per-lane total
+        is what admission control budgets against when one lane must
+        not starve the others. Returns 0 when the lane is empty.
+        """
+        return sum(r.token_cost for r in queue if r.priority == priority)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
