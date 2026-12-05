@@ -71,12 +71,438 @@ class BatchingPolicy:
         """
         return max(0, self.max_tokens_per_batch - self.batch_tokens(batch))
 
+    def total_token_cost(self, queue: list[QueuedRequest]) -> int:
+        """Total token cost of every request in ``queue``.
+
+        Lets callers compare the whole queue against the per-batch
+        budget before packing, without forming a batch first. An
+        empty queue costs zero.
+        """
+        return sum(request.token_cost for request in queue)
+
+    def average_token_cost(self, queue: list[QueuedRequest]) -> float:
+        """Average token cost per queued request (0.0 for an empty queue).
+
+        Complements :meth:`total_token_cost`: together they let a
+        caller tell whether a queue is heavy because it holds many
+        small requests or a few large ones, before packing a batch.
+        """
+        if not queue:
+            return 0.0
+        return self.total_token_cost(queue) / len(queue)
+
+    def median_token_cost(self, queue: list[QueuedRequest]) -> float:
+        """Median token cost per queued request (0.0 for an empty queue).
+
+        Complements :meth:`average_token_cost`: the median is not
+        pulled up by one oversized request, so together they show
+        whether a heavy queue is typical or just has an outlier.
+        """
+        if not queue:
+            return 0.0
+        costs = sorted(request.token_cost for request in queue)
+        mid = len(costs) // 2
+        if len(costs) % 2:
+            return float(costs[mid])
+        return (costs[mid - 1] + costs[mid]) / 2
+
     def count_by_priority(self, queue: list[QueuedRequest]) -> dict[Priority, int]:
         """Count queued requests per priority lane (empty lanes omitted)."""
         counts: dict[Priority, int] = {}
         for request in queue:
             counts[request.priority] = counts.get(request.priority, 0) + 1
         return counts
+
+    def count_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Count of queued requests in one priority lane.
+
+        The single-lane form of :meth:`count_by_priority`: handy
+        when a caller only cares about one lane, for example how
+        much interactive traffic is waiting, without building the
+        full per-lane dict first. Returns 0 when the lane is empty.
+        """
+        return sum(1 for r in queue if r.priority == priority)
+
+    def share_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Share of queued requests in one priority lane (0.0 if empty).
+
+        The share form of :meth:`count_for_priority`: handy when a
+        dashboard needs the fraction of waiting traffic that is
+        interactive, comparable across queues of different sizes.
+        """
+        if not queue:
+            return 0.0
+        return self.count_for_priority(queue, priority) / len(queue)
+
+    def token_cost_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Total token cost of queued requests in one priority lane.
+
+        The cost form of :meth:`count_by_priority`: a lane can hold
+        few requests yet dominate the batch budget, so capacity
+        planning needs the summed cost per lane, not just the count.
+        Returns 0 when the lane is empty.
+        """
+        return sum(r.token_cost for r in queue if r.priority == priority)
+
+    def average_token_cost_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Average token cost of queued requests in one priority lane.
+
+        The per-lane form of :meth:`average_token_cost`: a lane's
+        total cost alone does not show whether it is a few large
+        requests or many small ones, and the average separates the
+        two. Returns 0.0 when the lane is empty.
+        """
+        costs = [r.token_cost for r in queue if r.priority == priority]
+        if not costs:
+            return 0.0
+        return sum(costs) / len(costs)
+
+    def median_token_cost_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Median token cost of queued requests in one priority lane.
+
+        The per-lane form of :meth:`median_token_cost`: a lane's
+        average can be pulled up by one oversized request, and the
+        median shows the typical request a batch in that lane will
+        actually carry. Returns 0.0 when the lane is empty.
+        """
+        costs = sorted(r.token_cost for r in queue if r.priority == priority)
+        if not costs:
+            return 0.0
+        mid = len(costs) // 2
+        if len(costs) % 2:
+            return float(costs[mid])
+        return (costs[mid - 1] + costs[mid]) / 2
+
+    def largest_request(self, queue: list[QueuedRequest]) -> QueuedRequest | None:
+        """The queued request with the highest token cost, or None if empty.
+
+        Useful for spotting a head-of-line request that will consume
+        most of a batch budget before packing starts.
+        """
+        if not queue:
+            return None
+        return max(queue, key=lambda r: r.token_cost)
+
+    def largest_request_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> QueuedRequest | None:
+        """The highest-cost queued request in one lane, or None if empty.
+
+        The per-lane form of :meth:`largest_request`: the biggest
+        request overall may sit in a lane the caller is not packing,
+        and what blocks a lane's batch is its own largest request.
+        Returns None when the lane has no queued requests.
+        """
+        lane = [r for r in queue if r.priority == priority]
+        if not lane:
+            return None
+        return max(lane, key=lambda r: r.token_cost)
+
+    def smallest_request(self, queue: list[QueuedRequest]) -> QueuedRequest | None:
+        """The queued request with the lowest token cost, or None if empty.
+
+        The counterpart to :meth:`largest_request`: together they show
+        the spread of work waiting in the queue, which helps tell a
+        queue of uniformly small requests from a mixed one.
+        """
+        if not queue:
+            return None
+        return min(queue, key=lambda r: r.token_cost)
+
+    def smallest_request_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> QueuedRequest | None:
+        """The lowest-cost queued request in one lane, or None if empty.
+
+        The per-lane form of :meth:`smallest_request`: the smallest
+        request overall may sit in a lane the caller is not packing,
+        and a lane's cheapest request is the easiest one to fill a
+        nearly-full batch with. Returns None when the lane is empty.
+        """
+        lane = [r for r in queue if r.priority == priority]
+        if not lane:
+            return None
+        return min(lane, key=lambda r: r.token_cost)
+
+    def token_cost_spread(self, queue: list[QueuedRequest]) -> int:
+        """Difference between the largest and smallest queued token costs.
+
+        Zero for an empty or single-request queue. A wide spread
+        warns the packer that one batch may mix a request that nearly
+        fills the budget with ones that barely use it, which changes
+        how much room is left after the head of the batch is packed.
+        """
+        if len(queue) < 2:
+            return 0
+        costs = [r.token_cost for r in queue]
+        return max(costs) - min(costs)
+
+    def token_cost_spread_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Token-cost spread within one priority lane (0 if under two requests).
+
+        The per-lane form of :meth:`token_cost_spread`: a wide spread
+        inside a single lane warns the packer that lane mixes near-full
+        requests with tiny ones, even when the whole queue looks even.
+        """
+        lane = [r for r in queue if r.priority == priority]
+        if len(lane) < 2:
+            return 0
+        costs = [r.token_cost for r in lane]
+        return max(costs) - min(costs)
+
+    def token_cost_ratio(self, queue: list[QueuedRequest]) -> float:
+        """Ratio of the largest to the smallest queued token cost.
+
+        1.0 for an empty or single-request queue. The ratio form of
+        :meth:`token_cost_spread`: a spread of 90 tokens means
+        something different on small requests than on large ones,
+        and the ratio shows that imbalance scale-free.
+        """
+        if len(queue) < 2:
+            return 1.0
+        costs = [r.token_cost for r in queue]
+        smallest = min(costs)
+        if smallest <= 0:
+            return 1.0
+        return max(costs) / smallest
+
+    def token_cost_ratio_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Ratio of largest to smallest token cost within one priority lane.
+
+        1.0 for an empty or single-request lane. The per-lane form of
+        :meth:`token_cost_ratio`: a lane can look balanced overall
+        while one priority mixes near-full requests with tiny ones.
+        """
+        lane = [r for r in queue if r.priority == priority]
+        if len(lane) < 2:
+            return 1.0
+        costs = [r.token_cost for r in lane]
+        smallest = min(costs)
+        if smallest <= 0:
+            return 1.0
+        return max(costs) / smallest
+
+    def share_token_cost_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Share of total queued token cost in one priority lane.
+
+        The share form of :meth:`token_cost_for_priority`: a lane's
+        raw cost alone does not show whether it dominates the batch
+        budget or is a small slice, and the share makes that
+        comparable across queues of different sizes. Returns 0.0
+        when the queue is empty.
+        """
+        if not queue:
+            return 0.0
+        total = self.total_token_cost(queue)
+        if not total:
+            return 0.0
+        return self.token_cost_for_priority(queue, priority) / total
+
+    def prompt_token_share_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Share of total queued prompt tokens in one priority lane.
+
+        Token cost mixes prompt and generation tokens together; the
+        prompt-only share isolates how much of the queued context
+        window a lane is holding, which is what drives prefill time.
+        Returns 0.0 when the queue is empty.
+        """
+        if not queue:
+            return 0.0
+        total = sum(r.prompt_tokens for r in queue)
+        if not total:
+            return 0.0
+        lane = sum(r.prompt_tokens for r in queue if r.priority == priority)
+        return lane / total
+
+    def completion_token_share_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Share of total queued completion tokens in one priority lane.
+
+        The completion counterpart to
+        :meth:`prompt_token_share_for_priority`: prompt share drives
+        prefill time, while completion share drives decode time, and
+        a lane can dominate one without dominating the other.
+        Returns 0.0 when the queue is empty.
+        """
+        if not queue:
+            return 0.0
+        total = sum(r.max_new_tokens for r in queue)
+        if not total:
+            return 0.0
+        lane = sum(r.max_new_tokens for r in queue if r.priority == priority)
+        return lane / total
+
+    def prompt_token_count_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Total queued prompt tokens in one priority lane.
+
+        The count form of :meth:`prompt_token_share_for_priority`: a
+        share shows how dominant a lane is, while the raw prompt count
+        is what prefill budgeting needs to size a batch. Returns 0
+        when the queue is empty or the lane has no requests.
+        """
+        return sum(r.prompt_tokens for r in queue if r.priority == priority)
+
+    def completion_token_count_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Total queued completion tokens in one priority lane.
+
+        The count form of :meth:`completion_token_share_for_priority`:
+        a share shows how dominant a lane is, while the raw completion
+        count is what decode budgeting needs to size a batch. Returns
+        0 when the queue is empty or the lane has no requests.
+        """
+        return sum(r.max_new_tokens for r in queue if r.priority == priority)
+
+    def average_prompt_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Average prompt tokens per request in one priority lane.
+
+        Totals and shares show how big a lane is overall; the average
+        shows whether that size comes from many small prompts or a few
+        long ones, which is what prefill scheduling actually feels.
+        Returns 0.0 when the lane has no requests.
+        """
+        lane = [r for r in queue if r.priority == priority]
+        if not lane:
+            return 0.0
+        return sum(r.prompt_tokens for r in lane) / len(lane)
+
+    def average_completion_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Average completion tokens per request in one priority lane.
+
+        The completion-side companion to
+        :meth:`average_prompt_tokens_for_priority`: it shows whether a
+        lane's decode load comes from many short replies or a few long
+        generations. Returns 0.0 when the lane has no requests.
+        """
+        lane = [r for r in queue if r.priority == priority]
+        if not lane:
+            return 0.0
+        return sum(r.max_new_tokens for r in lane) / len(lane)
+
+    def median_prompt_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Median prompt tokens per request in one priority lane.
+
+        The median companion to
+        :meth:`average_prompt_tokens_for_priority`: a single very long
+        prompt can drag the average up, while the median shows the
+        typical request a lane actually serves. Returns 0.0 when the
+        lane has no requests.
+        """
+        lane = sorted(r.prompt_tokens for r in queue if r.priority == priority)
+        if not lane:
+            return 0.0
+        mid = len(lane) // 2
+        if len(lane) % 2:
+            return float(lane[mid])
+        return (lane[mid - 1] + lane[mid]) / 2
+
+    def median_completion_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Median completion tokens per request in one priority lane.
+
+        The completion-side companion to
+        :meth:`median_prompt_tokens_for_priority`: one request asking
+        for a very long generation can drag the lane average up, while
+        the median shows the typical decode length. Returns 0.0 when
+        the lane has no requests.
+        """
+        lane = sorted(r.max_new_tokens for r in queue if r.priority == priority)
+        if not lane:
+            return 0.0
+        mid = len(lane) // 2
+        if len(lane) % 2:
+            return float(lane[mid])
+        return (lane[mid - 1] + lane[mid]) / 2
+
+    def token_cost_range_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Spread between the cheapest and priciest request in one lane.
+
+        The lane form of :meth:`token_cost_spread`: a wide range in one
+        priority lane warns that head-of-line packing will waste budget
+        on that lane even when other lanes are uniform. Returns 0 when
+        the lane has fewer than two requests.
+        """
+        costs = [r.token_cost for r in queue if r.priority == priority]
+        if len(costs) < 2:
+            return 0
+        return max(costs) - min(costs)
+
+    def prompt_token_range_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Spread between the shortest and longest prompt in one lane.
+
+        The prompt-side companion to
+        :meth:`token_cost_range_for_priority`: a wide prompt range in
+        one priority lane warns that prefill work will be uneven even
+        when total token costs look balanced. Returns 0 when the lane
+        has fewer than two requests.
+        """
+        sizes = [r.prompt_tokens for r in queue if r.priority == priority]
+        if len(sizes) < 2:
+            return 0
+        return max(sizes) - min(sizes)
+
+    def completion_token_range_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Spread between the shortest and longest completion in one lane.
+
+        The completion-side companion to
+        :meth:`prompt_token_range_for_priority`: a wide completion
+        range in one priority lane warns that decode time will be
+        uneven even when prompts are uniform. Returns 0 when the lane
+        has fewer than two requests.
+        """
+        sizes = [r.max_new_tokens for r in queue if r.priority == priority]
+        if len(sizes) < 2:
+            return 0
+        return max(sizes) - min(sizes)
+
+    def total_token_average_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Average total token cost of the requests in one lane.
+
+        Combines the prompt and completion averages for one priority
+        lane into the single per-request budget figure capacity
+        planning uses. Returns 0.0 when the lane is empty.
+        """
+        costs = [r.token_cost for r in queue if r.priority == priority]
+        if not costs:
+            return 0.0
+        return sum(costs) / len(costs)
 
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
