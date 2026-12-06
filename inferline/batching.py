@@ -548,6 +548,39 @@ class BatchingPolicy:
             return 0
         return max(lane) - min(lane)
 
+    def token_cost_stddev_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Population standard deviation of total costs in one lane.
+
+        Complements :meth:`total_token_range_for_priority`: the range
+        only reflects the two extremes, while the deviation shows how
+        spread out the whole lane is, which is what decides whether a
+        lane batches predictably. Returns 0.0 for an empty lane or a
+        lane whose requests all cost the same.
+        """
+        lane = [r.token_cost for r in queue if r.priority == priority]
+        if not lane:
+            return 0.0
+        mean = sum(lane) / len(lane)
+        return (sum((cost - mean) ** 2 for cost in lane) / len(lane)) ** 0.5
+
+    def token_cost_variance_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> float:
+        """Population variance of total costs in one priority lane.
+
+        The squared companion to :meth:`token_cost_stddev_for_priority`:
+        variance is the form capacity models consume directly when they
+        combine independent lanes. Returns 0.0 for an empty lane or a
+        lane whose requests all cost the same.
+        """
+        lane = [r.token_cost for r in queue if r.priority == priority]
+        if not lane:
+            return 0.0
+        mean = sum(lane) / len(lane)
+        return sum((cost - mean) ** 2 for cost in lane) / len(lane)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
