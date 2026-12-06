@@ -533,6 +533,21 @@ class BatchingPolicy:
             return float(lane[mid])
         return (lane[mid - 1] + lane[mid]) / 2
 
+    def total_token_range_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Gap between the largest and smallest total costs in a lane.
+
+        Shows how uneven one priority lane is: zero means every
+        request in the lane costs the same, while a large gap flags
+        a lane mixing tiny and oversized requests. Returns 0 when
+        the lane has fewer than two requests.
+        """
+        lane = [r.token_cost for r in queue if r.priority == priority]
+        if len(lane) < 2:
+            return 0
+        return max(lane) - min(lane)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
