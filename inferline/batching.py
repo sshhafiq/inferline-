@@ -632,6 +632,31 @@ class BatchingPolicy:
         """
         return self.token_cost_variance(queue) ** 0.5
 
+    def prompt_token_variance(self, queue: list[QueuedRequest]) -> float:
+        """Population variance of prompt sizes across the whole queue.
+
+        Total cost mixes prompt and completion budgets together; the
+        prompt side alone is what prefill capacity is sized from, so
+        its spread is worth reading on its own. Returns 0.0 for an
+        empty queue or a queue whose prompts are all the same size.
+        """
+        sizes = [r.prompt_tokens for r in queue]
+        if not sizes:
+            return 0.0
+        mean = sum(sizes) / len(sizes)
+        return sum((size - mean) ** 2 for size in sizes) / len(sizes)
+
+    def prompt_token_stddev(self, queue: list[QueuedRequest]) -> float:
+        """Population standard deviation of prompt sizes in the queue.
+
+        The square root of :meth:`prompt_token_variance`: variance is
+        the form that composes in capacity math, while the standard
+        deviation is in prompt-token units, which is the form a
+        scheduler compares against its prefill budget. Returns 0.0 for
+        an empty queue or a queue whose prompts are all the same size.
+        """
+        return self.prompt_token_variance(queue) ** 0.5
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
