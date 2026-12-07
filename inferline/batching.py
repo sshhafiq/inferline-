@@ -515,6 +515,18 @@ class BatchingPolicy:
         """
         return sum(r.token_cost for r in queue if r.priority == priority)
 
+    def min_total_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Smallest single-request token cost in one priority lane.
+
+        The floor form of :meth:`total_tokens_for_priority`: a lane's
+        cheapest request is the unit a scheduler can always fit into
+        a partially filled batch. Returns 0 when the lane is empty.
+        """
+        costs = [r.token_cost for r in queue if r.priority == priority]
+        return min(costs) if costs else 0
+
     def median_total_tokens_for_priority(
         self, queue: list[QueuedRequest], priority: Priority
     ) -> float:
