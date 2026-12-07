@@ -605,6 +605,21 @@ class BatchingPolicy:
         mean = sum(lane) / len(lane)
         return sum((cost - mean) ** 2 for cost in lane) / len(lane)
 
+    def token_cost_variance(self, queue: list[QueuedRequest]) -> float:
+        """Population variance of total costs across the whole queue.
+
+        The whole-queue companion to
+        :meth:`token_cost_variance_for_priority`: a scheduler sizing a
+        shared budget wants the spread over all waiting traffic, not
+        just one lane. Returns 0.0 for an empty queue or a queue whose
+        requests all cost the same.
+        """
+        costs = [r.token_cost for r in queue]
+        if not costs:
+            return 0.0
+        mean = sum(costs) / len(costs)
+        return sum((cost - mean) ** 2 for cost in costs) / len(costs)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
