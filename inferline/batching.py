@@ -620,6 +620,18 @@ class BatchingPolicy:
         mean = sum(costs) / len(costs)
         return sum((cost - mean) ** 2 for cost in costs) / len(costs)
 
+    def token_cost_stddev(self, queue: list[QueuedRequest]) -> float:
+        """Population standard deviation of total costs across the queue.
+
+        The whole-queue companion to :meth:`token_cost_variance`:
+        variance is the form capacity models consume, while the
+        standard deviation is in token units, which is the form a
+        scheduler compares directly against its per-batch budget.
+        Returns 0.0 for an empty queue or a queue whose requests all
+        cost the same.
+        """
+        return self.token_cost_variance(queue) ** 0.5
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
