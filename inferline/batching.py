@@ -527,6 +527,18 @@ class BatchingPolicy:
         costs = [r.token_cost for r in queue if r.priority == priority]
         return min(costs) if costs else 0
 
+    def max_total_tokens_for_priority(
+        self, queue: list[QueuedRequest], priority: Priority
+    ) -> int:
+        """Largest single-request token cost in one priority lane.
+
+        The ceiling form of :meth:`total_tokens_for_priority`: a lane's
+        priciest request is the worst case a batch budget has to absorb
+        in one step. Returns 0 when the lane is empty.
+        """
+        costs = [r.token_cost for r in queue if r.priority == priority]
+        return max(costs) if costs else 0
+
     def median_total_tokens_for_priority(
         self, queue: list[QueuedRequest], priority: Priority
     ) -> float:
