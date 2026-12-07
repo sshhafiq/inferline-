@@ -573,3 +573,15 @@ def test_token_cost_variance_measures_whole_queue_spread():
     assert policy.token_cost_variance(queue) == 650.0 / 3.0
     assert policy.token_cost_variance(queue[:1]) == 0.0
     assert policy.token_cost_variance([]) == 0.0
+
+
+def test_token_cost_stddev_measures_whole_queue_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.token_cost_stddev(queue) == (650.0 / 3.0) ** 0.5
+    assert policy.token_cost_stddev(queue[:1]) == 0.0
+    assert policy.token_cost_stddev([]) == 0.0
