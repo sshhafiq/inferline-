@@ -657,6 +657,58 @@ class BatchingPolicy:
         """
         return self.prompt_token_variance(queue) ** 0.5
 
+    def completion_token_variance(self, queue: list[QueuedRequest]) -> float:
+        """Population variance of completion budgets across the queue.
+
+        The completion-side companion to :meth:`prompt_token_variance`:
+        prompt spread sizes prefill, while completion spread is what
+        decode time and output budgeting vary with, so it is worth
+        reading on its own. Returns 0.0 for an empty queue or a queue
+        whose requests all reserve the same completion budget.
+        """
+        sizes = [r.max_new_tokens for r in queue]
+        if not sizes:
+            return 0.0
+        mean = sum(sizes) / len(sizes)
+        return sum((size - mean) ** 2 for size in sizes) / len(sizes)
+
+    def completion_token_stddev(self, queue: list[QueuedRequest]) -> float:
+        """Population standard deviation of completion budgets.
+
+        The square root of :meth:`completion_token_variance`: variance
+        composes in capacity math, while the standard deviation is in
+        completion-token units, which is the form a scheduler compares
+        against its decode budget. Returns 0.0 for an empty queue or a
+        queue whose requests all reserve the same completion budget.
+        """
+        return self.completion_token_variance(queue) ** 0.5
+
+    def total_token_variance(self, queue: list[QueuedRequest]) -> float:
+        """Population variance of total token costs across the queue.
+
+        Prompt spread and completion spread each size one phase; the
+        total cost is what a whole request reserves end to end, so its
+        variance is the number capacity planning actually feels.
+        Returns 0.0 for an empty queue or a queue whose requests all
+        cost the same in total.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        mean = sum(sizes) / len(sizes)
+        return sum((size - mean) ** 2 for size in sizes) / len(sizes)
+
+    def total_token_stddev(self, queue: list[QueuedRequest]) -> float:
+        """Population standard deviation of total token costs.
+
+        The square root of :meth:`total_token_variance`: variance
+        composes in capacity math, while the standard deviation is in
+        total-token units, which is the form a scheduler compares
+        against its per-batch budget. Returns 0.0 for an empty queue
+        or a queue whose requests all cost the same in total.
+        """
+        return self.total_token_variance(queue) ** 0.5
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
