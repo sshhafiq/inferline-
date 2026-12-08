@@ -658,3 +658,28 @@ def test_total_token_stddev_measures_total_cost_spread_in_tokens():
     assert policy.total_token_stddev(queue) == pytest.approx((650.0 / 3.0) ** 0.5)
     assert policy.total_token_stddev(queue[:1]) == 0.0
     assert policy.total_token_stddev([]) == 0.0
+
+
+def test_total_token_mean_absolute_deviation_measures_typical_gap():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; mean 35; gaps 20, 15, 5
+    assert policy.total_token_mean_absolute_deviation(queue) == pytest.approx(40.0 / 3.0)
+    assert policy.total_token_mean_absolute_deviation(queue[:1]) == 0.0
+    assert policy.total_token_mean_absolute_deviation([]) == 0.0
+
+
+def test_total_token_coefficient_of_variation_scales_spread_by_mean():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.total_token_coefficient_of_variation(queue) == pytest.approx((650.0 / 3.0) ** 0.5 / 35.0)
+    assert policy.total_token_coefficient_of_variation(queue[:1]) == 0.0
+    assert policy.total_token_coefficient_of_variation([]) == 0.0
