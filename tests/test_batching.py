@@ -609,3 +609,52 @@ def test_prompt_token_stddev_measures_prompt_spread_in_tokens():
     assert policy.prompt_token_stddev(queue) == pytest.approx((1400.0 / 9.0) ** 0.5)
     assert policy.prompt_token_stddev(queue[:1]) == 0.0
     assert policy.prompt_token_stddev([]) == 0.0
+
+
+def test_completion_token_variance_measures_completion_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.completion_token_variance(queue) == pytest.approx(350.0 / 9.0)
+    assert policy.completion_token_variance(queue[:1]) == 0.0
+    assert policy.completion_token_variance([]) == 0.0
+
+
+def test_completion_token_stddev_measures_completion_spread_in_tokens():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.completion_token_stddev(queue) == pytest.approx((350.0 / 9.0) ** 0.5)
+    assert policy.completion_token_stddev(queue[:1]) == 0.0
+    assert policy.completion_token_stddev([]) == 0.0
+
+
+def test_total_token_variance_measures_total_cost_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; mean 35; squared gaps 400, 225, 25
+    assert policy.total_token_variance(queue) == pytest.approx(650.0 / 3.0)
+    assert policy.total_token_variance(queue[:1]) == 0.0
+    assert policy.total_token_variance([]) == 0.0
+
+
+def test_total_token_stddev_measures_total_cost_spread_in_tokens():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    assert policy.total_token_stddev(queue) == pytest.approx((650.0 / 3.0) ** 0.5)
+    assert policy.total_token_stddev(queue[:1]) == 0.0
+    assert policy.total_token_stddev([]) == 0.0
