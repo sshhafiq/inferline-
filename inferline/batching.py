@@ -709,6 +709,38 @@ class BatchingPolicy:
         """
         return self.total_token_variance(queue) ** 0.5
 
+    def total_token_mean_absolute_deviation(self, queue: list[QueuedRequest]) -> float:
+        """Mean absolute deviation of total token costs across the queue.
+
+        The average distance between each request's total cost and
+        the queue mean: unlike :meth:`total_token_variance` it stays
+        in total-token units and is not dominated by one oversized
+        request, which makes it a steadier packing signal. Returns
+        0.0 for an empty queue or uniform costs.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        mean = sum(sizes) / len(sizes)
+        return sum(abs(size - mean) for size in sizes) / len(sizes)
+
+    def total_token_coefficient_of_variation(self, queue: list[QueuedRequest]) -> float:
+        """Total-token spread relative to the mean total cost.
+
+        The ratio of :meth:`total_token_stddev` to the mean total
+        cost: the raw spread grows with request size, while this
+        ratio is scale free, so a queue of small requests and a
+        queue of large ones can be compared directly. Returns 0.0
+        for an empty queue or uniform costs.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        mean = sum(sizes) / len(sizes)
+        if not mean:
+            return 0.0
+        return self.total_token_stddev(queue) / mean
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
