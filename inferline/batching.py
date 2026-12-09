@@ -772,6 +772,20 @@ class BatchingPolicy:
         q1, _, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
         return float(q3 - q1)
 
+    def total_token_midhinge(self, queue: list[QueuedRequest]) -> float:
+        """Midhinge of total token costs across the queue.
+
+        The average of the first and third quartiles of total
+        cost: a centre estimate that, unlike the mean cost, is
+        not pulled by one oversized request. Returns 0.0 for an
+        empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        q1, _, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
+        return float((q1 + q3) / 2.0)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
