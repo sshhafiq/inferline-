@@ -696,3 +696,16 @@ def test_total_token_median_absolute_deviation_measures_typical_gap_steadily():
     assert policy.total_token_median_absolute_deviation(queue) == pytest.approx(10.0)
     assert policy.total_token_median_absolute_deviation(queue[:1]) == 0.0
     assert policy.total_token_median_absolute_deviation([]) == 0.0
+
+
+def test_total_token_interquartile_range_measures_middle_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; quartiles 27.5 and 45.0
+    assert policy.total_token_interquartile_range(queue) == pytest.approx(17.5)
+    assert policy.total_token_interquartile_range(queue[:1]) == 0.0
+    assert policy.total_token_interquartile_range([]) == 0.0
