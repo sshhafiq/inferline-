@@ -757,6 +757,21 @@ class BatchingPolicy:
         centre = statistics.median(sizes)
         return float(statistics.median([abs(size - centre) for size in sizes]))
 
+    def total_token_interquartile_range(self, queue: list[QueuedRequest]) -> float:
+        """Interquartile range of total token costs across the queue.
+
+        The gap between the third and first quartiles of total
+        cost: it describes the spread of the middle half of the
+        queue, so one oversized request cannot stretch it the way
+        a plain range stretches. Returns 0.0 for an empty queue, a
+        single request, or uniform costs.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        q1, _, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
+        return float(q3 - q1)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
