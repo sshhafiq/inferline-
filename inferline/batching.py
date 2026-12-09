@@ -9,6 +9,7 @@ bounds worst-case KV-cache usage per forward pass.
 
 from __future__ import annotations
 
+import statistics
 from dataclasses import dataclass, field
 from enum import IntEnum
 from time import monotonic
@@ -740,6 +741,21 @@ class BatchingPolicy:
         if not mean:
             return 0.0
         return self.total_token_stddev(queue) / mean
+
+    def total_token_median_absolute_deviation(self, queue: list[QueuedRequest]) -> float:
+        """Median absolute deviation of total token costs across the queue.
+
+        The median distance between each request's total cost and
+        the median total cost: the median form is even steadier than
+        :meth:`total_token_mean_absolute_deviation`, since one
+        oversized request moves neither the centre nor the typical
+        gap. Returns 0.0 for an empty queue or uniform costs.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        centre = statistics.median(sizes)
+        return float(statistics.median([abs(size - centre) for size in sizes]))
 
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
