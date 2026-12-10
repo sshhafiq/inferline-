@@ -800,6 +800,23 @@ class BatchingPolicy:
         q1, median, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
         return float((q1 + 2.0 * median + q3) / 4.0)
 
+    def total_token_quartile_skewness(self, queue: list[QueuedRequest]) -> float:
+        """Bowley skewness of total token costs across the queue.
+
+        (Q3 + Q1 - 2 * median) / (Q3 - Q1): positive when a tail of
+        oversized requests stretches the upper half further than the
+        lower half. Returns 0.0 for an empty queue, a single request,
+        or zero interquartile range.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        q1, median, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
+        spread = q3 - q1
+        if spread == 0:
+            return 0.0
+        return float((q3 + q1 - 2.0 * median) / spread)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
