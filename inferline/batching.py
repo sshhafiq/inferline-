@@ -786,6 +786,20 @@ class BatchingPolicy:
         q1, _, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
         return float((q1 + q3) / 2.0)
 
+    def total_token_trimean(self, queue: list[QueuedRequest]) -> float:
+        """Trimean of total token costs across the queue.
+
+        A weighted centre of total cost, (Q1 + 2 * median + Q3) / 4:
+        it uses more of the distribution than the midhinge while
+        still resisting one oversized request. Returns 0.0 for an
+        empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        q1, median, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
+        return float((q1 + 2.0 * median + q3) / 4.0)
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
