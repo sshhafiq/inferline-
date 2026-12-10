@@ -735,3 +735,16 @@ def test_total_token_trimean_weights_the_median():
     assert policy.total_token_trimean(queue) == pytest.approx(38.125)
     assert policy.total_token_trimean(queue[:1]) == 0.0
     assert policy.total_token_trimean([]) == 0.0
+
+
+def test_total_token_quartile_skewness_reads_asymmetry():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; quartiles 27.5 and 45.0, median 40
+    assert policy.total_token_quartile_skewness(queue) == pytest.approx(-3.0 / 7.0)
+    assert policy.total_token_quartile_skewness(queue[:1]) == 0.0
+    assert policy.total_token_quartile_skewness([]) == 0.0
