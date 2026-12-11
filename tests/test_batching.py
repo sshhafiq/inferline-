@@ -748,3 +748,29 @@ def test_total_token_quartile_skewness_reads_asymmetry():
     assert policy.total_token_quartile_skewness(queue) == pytest.approx(-3.0 / 7.0)
     assert policy.total_token_quartile_skewness(queue[:1]) == 0.0
     assert policy.total_token_quartile_skewness([]) == 0.0
+
+
+def test_total_token_quartile_deviation_halves_the_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; quartiles 27.5 and 45.0; half spread 8.75
+    assert policy.total_token_quartile_deviation(queue) == pytest.approx(8.75)
+    assert policy.total_token_quartile_deviation(queue[:1]) == 0.0
+    assert policy.total_token_quartile_deviation([]) == 0.0
+
+
+def test_total_token_interquartile_mean_averages_middle_half():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; quartiles 27.5 and 45.0; only 40 is in range
+    assert policy.total_token_interquartile_mean(queue) == pytest.approx(40.0)
+    assert policy.total_token_interquartile_mean(queue[:1]) == 0.0
+    assert policy.total_token_interquartile_mean([]) == 0.0
