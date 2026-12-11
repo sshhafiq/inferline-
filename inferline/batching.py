@@ -817,6 +817,37 @@ class BatchingPolicy:
             return 0.0
         return float((q3 + q1 - 2.0 * median) / spread)
 
+    def total_token_quartile_deviation(self, queue: list[QueuedRequest]) -> float:
+        """Semi-interquartile range of total token costs in the queue.
+
+        Half the distance between the first and third total-cost
+        quartiles: a typical distance from the median request size
+        that ignores the smallest and largest requests. Returns 0.0
+        for an empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        q1, _, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
+        return float((q3 - q1) / 2.0)
+
+    def total_token_interquartile_mean(self, queue: list[QueuedRequest]) -> float:
+        """Mean total token cost of the middle half of the queue.
+
+        Averages only requests between the first and third total-cost
+        quartiles: a centre estimate for the typical request that
+        ignores both the smallest and the oversized tail. Returns 0.0
+        for an empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        q1, _, q3 = statistics.quantiles(sizes, n=4, method="inclusive")
+        middle = [size for size in sizes if q1 <= size <= q3]
+        if not middle:
+            return 0.0
+        return float(sum(middle) / len(middle))
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
