@@ -839,3 +839,26 @@ def test_mean_request_share_averages_each_request_slice():
     assert policy.mean_request_share(queue) == pytest.approx(1 / 3)
     assert policy.mean_request_share(queue[:1]) == pytest.approx(1.0)
     assert policy.mean_request_share([]) == 0.0
+
+
+def test_request_share_stddev_spreads_around_the_mean_share():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # shares are 15/105, 50/105, 40/105; pstdev of those three shares
+    shares = [15 / 105, 50 / 105, 40 / 105]
+    mean = sum(shares) / 3
+    expected = (sum((x - mean) ** 2 for x in shares) / 3) ** 0.5
+    assert policy.request_share_stddev(queue) == pytest.approx(expected)
+    # evenly sized requests have no spread
+    even = [
+        make_request("e0", prompt_tokens=10, max_new_tokens=10),
+        make_request("e1", prompt_tokens=10, max_new_tokens=10),
+    ]
+    assert policy.request_share_stddev(even) == pytest.approx(0.0)
+    assert policy.request_share_stddev(queue[:1]) == 0.0
+    assert policy.request_share_stddev([]) == 0.0
+
