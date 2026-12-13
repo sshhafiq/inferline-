@@ -928,6 +928,23 @@ class BatchingPolicy:
         shares = [size / total for size in sizes]
         return float(sum(shares) / len(shares))
 
+    def request_share_stddev(self, queue: list[QueuedRequest]) -> float:
+        """Standard deviation of per-request shares of total cost.
+
+        Spread around :meth:`mean_request_share`: near zero means
+        every request takes a similar slice of the queue, while a
+        high value means a few requests dominate. Returns 0.0 for an
+        empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        shares = [size / total for size in sizes]
+        return float(statistics.pstdev(shares))
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
