@@ -774,3 +774,68 @@ def test_total_token_interquartile_mean_averages_middle_half():
     assert policy.total_token_interquartile_mean(queue) == pytest.approx(40.0)
     assert policy.total_token_interquartile_mean(queue[:1]) == 0.0
     assert policy.total_token_interquartile_mean([]) == 0.0
+
+
+def test_largest_request_share_flags_a_dominant_request():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; largest is 50 of 105
+    assert policy.largest_request_share(queue) == pytest.approx(50 / 105)
+    assert policy.largest_request_share(queue[:1]) == pytest.approx(1.0)
+    assert policy.largest_request_share([]) == 0.0
+
+
+def test_smallest_request_share_measures_the_cheapest_request():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; smallest is 15 of 105
+    assert policy.smallest_request_share(queue) == pytest.approx(15 / 105)
+    assert policy.smallest_request_share(queue[:1]) == pytest.approx(1.0)
+    assert policy.smallest_request_share([]) == 0.0
+
+
+def test_request_share_range_spans_largest_to_smallest():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; shares run from 15/105 up to 50/105
+    assert policy.request_share_range(queue) == pytest.approx(50 / 105 - 15 / 105)
+    assert policy.request_share_range(queue[:1]) == 0.0
+    assert policy.request_share_range([]) == 0.0
+
+
+def test_median_request_share_reads_the_typical_request():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # totals are 15, 50, 40; shares are 15/105, 50/105, 40/105; median is 40/105
+    assert policy.median_request_share(queue) == pytest.approx(40 / 105)
+    assert policy.median_request_share(queue[:1]) == pytest.approx(1.0)
+    assert policy.median_request_share([]) == 0.0
+
+
+def test_mean_request_share_averages_each_request_slice():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # shares are 15/105, 50/105, 40/105; their mean is 1/3
+    assert policy.mean_request_share(queue) == pytest.approx(1 / 3)
+    assert policy.mean_request_share(queue[:1]) == pytest.approx(1.0)
+    assert policy.mean_request_share([]) == 0.0
