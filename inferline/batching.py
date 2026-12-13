@@ -848,6 +848,86 @@ class BatchingPolicy:
             return 0.0
         return float(sum(middle) / len(middle))
 
+    def largest_request_share(self, queue: list[QueuedRequest]) -> float:
+        """Share of the queue's total token cost held by its largest request.
+
+        A high share warns that one oversized request dominates the
+        next batch and will squeeze out the smaller requests behind
+        it, which is the head-of-line case the scheduler watches for.
+        Returns 0.0 for an empty queue.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        return float(max(sizes) / total)
+
+    def smallest_request_share(self, queue: list[QueuedRequest]) -> float:
+        """Share of the queue's total token cost held by its smallest request.
+
+        The counterpart to :meth:`largest_request_share`: a share
+        close to the largest one means the queue is made of evenly
+        sized requests, while a tiny share means the smallest request
+        is cheap filler next to much larger work. Returns 0.0 for an
+        empty queue.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        return float(min(sizes) / total)
+
+    def request_share_range(self, queue: list[QueuedRequest]) -> float:
+        """Gap between the largest and smallest request shares.
+
+        Combines :meth:`largest_request_share` and
+        :meth:`smallest_request_share` into one spread figure: near
+        zero means evenly sized requests, while a wide gap means the
+        queue mixes cheap filler with oversized work. Returns 0.0
+        for an empty queue or a single request.
+        """
+        if len(queue) < 2:
+            return 0.0
+        return float(self.largest_request_share(queue) - self.smallest_request_share(queue))
+
+    def median_request_share(self, queue: list[QueuedRequest]) -> float:
+        """Median share of the queue's total token cost per request.
+
+        The typical request's slice of the queue: unlike the largest
+        or smallest share it ignores the extremes, so it shows what
+        a middle-of-the-pack request costs relative to the whole
+        queue. Returns 0.0 for an empty queue.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        shares = sorted(size / total for size in sizes)
+        return float(statistics.median(shares))
+
+    def mean_request_share(self, queue: list[QueuedRequest]) -> float:
+        """Mean share of the queue's total token cost per request.
+
+        The average slice each request takes: it always equals one
+        over the queue length for a non-empty queue, which makes it a
+        handy baseline the median and largest shares can be read
+        against. Returns 0.0 for an empty queue.
+        """
+        sizes = [r.token_cost for r in queue]
+        if not sizes:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        shares = [size / total for size in sizes]
+        return float(sum(shares) / len(shares))
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
