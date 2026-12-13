@@ -173,3 +173,17 @@ def test_render_prompt():
         ]
     )
     assert prompt == "system: Be nice\nuser: Hi"
+
+
+def test_count_message_roles():
+    from inferline.server import ChatMessage, count_message_roles
+
+    counts = count_message_roles(
+        [
+            ChatMessage(role="system", content="Be nice"),
+            ChatMessage(role="user", content="Hi"),
+            ChatMessage(role="user", content="Again"),
+        ]
+    )
+    assert counts == {"system": 1, "user": 2}
+    assert count_message_roles([]) == {}
