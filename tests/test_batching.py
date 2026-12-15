@@ -862,3 +862,60 @@ def test_request_share_stddev_spreads_around_the_mean_share():
     assert policy.request_share_stddev(queue[:1]) == 0.0
     assert policy.request_share_stddev([]) == 0.0
 
+
+
+def test_request_share_variance_squares_the_share_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # shares are 15/105, 50/105, 40/105; variance is the stddev squared
+    assert policy.request_share_variance(queue) == pytest.approx(
+        policy.request_share_stddev(queue) ** 2
+    )
+    even = [
+        make_request("e0", prompt_tokens=10, max_new_tokens=10),
+        make_request("e1", prompt_tokens=10, max_new_tokens=10),
+    ]
+    assert policy.request_share_variance(even) == pytest.approx(0.0)
+    assert policy.request_share_variance(queue[:1]) == 0.0
+    assert policy.request_share_variance([]) == 0.0
+
+
+def test_request_share_median_absolute_deviation_is_robust_spread():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # shares are 15/105, 50/105, 40/105; median share is 40/105 and the
+    # median absolute deviation from it is 25/105's neighbour, 0/105.. sorted devs are 0, 10/105, 25/105 -> median 10/105
+    assert policy.request_share_median_absolute_deviation(queue) == pytest.approx(10 / 105)
+    even = [
+        make_request("e0", prompt_tokens=10, max_new_tokens=10),
+        make_request("e1", prompt_tokens=10, max_new_tokens=10),
+    ]
+    assert policy.request_share_median_absolute_deviation(even) == pytest.approx(0.0)
+    assert policy.request_share_median_absolute_deviation(queue[:1]) == 0.0
+    assert policy.request_share_median_absolute_deviation([]) == 0.0
+
+def test_request_share_mean_absolute_deviation_is_typical_gap():
+    policy = BatchingPolicy()
+    queue = [
+        make_request("r0", prompt_tokens=10, max_new_tokens=5),
+        make_request("r1", priority=Priority.INTERACTIVE, prompt_tokens=40, max_new_tokens=10),
+        make_request("r2", priority=Priority.INTERACTIVE, prompt_tokens=20, max_new_tokens=20),
+    ]
+    # shares are 15/105, 50/105, 40/105; mean share is 35/105 and the
+    # mean absolute deviation from it is (20+15+5)/105/3 = 8/63
+    assert policy.request_share_mean_absolute_deviation(queue) == pytest.approx(8 / 63)
+    even = [
+        make_request("e0", prompt_tokens=10, max_new_tokens=10),
+        make_request("e1", prompt_tokens=10, max_new_tokens=10),
+    ]
+    assert policy.request_share_mean_absolute_deviation(even) == pytest.approx(0.0)
+    assert policy.request_share_mean_absolute_deviation(queue[:1]) == 0.0
+    assert policy.request_share_mean_absolute_deviation([]) == 0.0
