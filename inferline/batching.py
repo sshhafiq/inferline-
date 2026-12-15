@@ -945,6 +945,60 @@ class BatchingPolicy:
         shares = [size / total for size in sizes]
         return float(statistics.pstdev(shares))
 
+    def request_share_variance(self, queue: list[QueuedRequest]) -> float:
+        """Variance of per-request shares of total cost.
+
+        The squared companion to :meth:`request_share_stddev`:
+        useful when shares feed into a weighted score that expects
+        variance rather than a deviation in share units. Returns
+        0.0 for an empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        shares = [size / total for size in sizes]
+        return float(statistics.pvariance(shares))
+
+    def request_share_median_absolute_deviation(self, queue: list[QueuedRequest]) -> float:
+        """Median absolute deviation of per-request shares of total cost.
+
+        A robust spread around :meth:`median_request_share`: unlike
+        the standard deviation it is not pulled around by one
+        oversized request, so it reads as the typical wobble in
+        request size. Returns 0.0 for an empty queue or a single
+        request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        shares = [size / total for size in sizes]
+        centre = statistics.median(shares)
+        return float(statistics.median([abs(s - centre) for s in shares]))
+
+    def request_share_mean_absolute_deviation(self, queue: list[QueuedRequest]) -> float:
+        """Mean absolute deviation of per-request shares of total cost.
+
+        The average distance from :meth:`mean_request_share`: every
+        request counts equally, so it reads as the typical gap
+        between a request's share and the average share. Returns
+        0.0 for an empty queue or a single request.
+        """
+        sizes = [r.token_cost for r in queue]
+        if len(sizes) < 2:
+            return 0.0
+        total = float(sum(sizes))
+        if not total:
+            return 0.0
+        shares = [size / total for size in sizes]
+        centre = statistics.fmean(shares)
+        return float(statistics.fmean([abs(s - centre) for s in shares]))
+
     def form_batch(self, queue: list[QueuedRequest]) -> list[QueuedRequest]:
         """Greedily pack the highest-priority requests into one micro-batch.
 
