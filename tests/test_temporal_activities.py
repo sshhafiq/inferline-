@@ -12,6 +12,8 @@ import asyncio
 
 import pytest
 
+pytest.importorskip("temporalio", reason="optional temporal extra not installed")
+
 from inferline.temporal.activities import InferenceActivities
 from inferline.temporal.models import (
     BatchPolicySpec,
